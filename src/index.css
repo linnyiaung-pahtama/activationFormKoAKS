@@ -166,6 +166,73 @@
   background-color: #1E3E62 !important;
 }
 
+/* Header tab switcher (Activation Form / Analytics / Admin & Stores):
+   the track and the active tab were still slate-100 / white in dark mode */
+.dark-theme .app-subtoolbar .bg-slate-100 {
+  background-color: #0E2038 !important;
+  border-color: #2D4D77 !important;
+}
+.dark-theme .app-subtoolbar .bg-white {
+  background-color: #1E3E62 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 0 0 1px #385E8E;
+}
+.dark-theme .app-subtoolbar .hover\:text-\[\#0F2C59\]:hover {
+  color: #FFFFFF !important;
+}
+
+/* Light pastel tints (bg-*-50/100 buttons, badges, banners) -> muted dark tints.
+   :is() keeps these more specific than the generic text overrides above. */
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-blue-50, .bg-blue-100) {
+  background-color: rgba(37, 99, 235, 0.16) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #BFDBFE !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) .hover\:bg-blue-100:hover {
+  background-color: rgba(37, 99, 235, 0.3) !important;
+}
+
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-emerald-50, .bg-emerald-100) {
+  background-color: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(52, 211, 153, 0.4) !important;
+  color: #A7F3D0 !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.hover\:bg-emerald-50, .hover\:bg-emerald-100):hover {
+  background-color: rgba(16, 185, 129, 0.26) !important;
+}
+
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-amber-50, .bg-amber-100) {
+  background-color: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(251, 191, 36, 0.4) !important;
+  color: #FDE68A !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.hover\:bg-amber-100, .hover\:bg-amber-200):hover {
+  background-color: rgba(245, 158, 11, 0.26) !important;
+}
+
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-rose-50, .bg-rose-100) {
+  background-color: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(251, 113, 133, 0.4) !important;
+  color: #FECDD3 !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.hover\:bg-rose-50, .hover\:bg-rose-100, .hover\:bg-rose-200):hover {
+  background-color: rgba(244, 63, 94, 0.26) !important;
+}
+
+/* Dark text inside those tinted boxes -> matching light tint */
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-blue-50, .bg-blue-100) :is(.text-blue-700, .text-blue-800, .text-blue-900, .text-\[\#0F2C59\]) {
+  color: #BFDBFE !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-emerald-50, .bg-emerald-100) :is(.text-emerald-600, .text-emerald-700, .text-emerald-800, .text-emerald-900, .text-emerald-950) {
+  color: #A7F3D0 !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-amber-50, .bg-amber-100) :is(.text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900, .text-amber-950) {
+  color: #FDE68A !important;
+}
+.dark-theme :is(main, .app-subtoolbar, .app-modal-panel) :is(.bg-rose-50, .bg-rose-100) :is(.text-rose-600, .text-rose-700, .text-rose-800, .text-rose-900) {
+  color: #FECDD3 !important;
+}
+
 /* Door Opening Transition Animations */
 @keyframes doorOpenSwing {
   0% {
