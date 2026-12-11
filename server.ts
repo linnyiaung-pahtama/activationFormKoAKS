@@ -2,13 +2,13 @@ import 'dotenv/config';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import express from 'express';
 import {
-  checkSqlServerConnection,
+  checkPostgresConnection,
   executeDbQuery,
   getTableVersions,
-  isSqlServerBackend,
-  serverSqlExecutor,
-} from './server/sqlServerDb.ts';
-import { createSqlServerClient } from './src/lib/sqlServerClient.ts';
+  isPostgresBackend,
+  serverDbExecutor,
+} from './server/postgresDb.ts';
+import { createDbClient } from './src/lib/dbClient.ts';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -52,9 +52,9 @@ const hasServerSupabase = Boolean(
     supabaseKey !== 'your-supabase-anon-key'
 );
 
-// DATA_BACKEND=sqlserver -> the same query API, executed on SQL Server
-const serverSupabase: SupabaseClient | null = isSqlServerBackend()
-  ? (createSqlServerClient(serverSqlExecutor) as unknown as SupabaseClient)
+// DATA_BACKEND=postgres -> the same query API, executed on PostgreSQL
+const serverSupabase: SupabaseClient | null = isPostgresBackend()
+  ? (createDbClient(serverDbExecutor) as unknown as SupabaseClient)
   : hasServerSupabase
     ? createClient(supabaseUrl, supabaseKey)
     : null;
@@ -660,11 +660,11 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  // SQL Server data API (used by src/lib/sqlServerClient.ts). Registered before
+  // PostgreSQL data API (used by src/lib/dbClient.ts). Registered before
   // the global 5mb JSON parser because bulk syncs can send large batches.
   app.post('/api/db/query', express.json({ limit: '50mb' }), async (req, res) => {
-    if (!isSqlServerBackend()) {
-      res.status(404).json({ data: null, error: { message: 'SQL Server backend is not enabled (DATA_BACKEND)' } });
+    if (!isPostgresBackend()) {
+      res.status(404).json({ data: null, error: { message: 'PostgreSQL backend is not enabled (DATA_BACKEND)' } });
       return;
     }
     const result = await executeDbQuery(req.body);
@@ -672,8 +672,8 @@ async function startServer() {
   });
 
   app.get('/api/db/versions', (_req, res) => {
-    if (!isSqlServerBackend()) {
-      res.status(404).json({ error: 'SQL Server backend is not enabled' });
+    if (!isPostgresBackend()) {
+      res.status(404).json({ error: 'PostgreSQL backend is not enabled' });
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
@@ -1103,10 +1103,10 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
-    if (isSqlServerBackend()) {
-      checkSqlServerConnection()
-        .then((where) => console.log(`[sqlserver] connected: ${where}`))
-        .catch((err) => console.error(`[sqlserver] CONNECTION FAILED: ${err?.message || err}`));
+    if (isPostgresBackend()) {
+      checkPostgresConnection()
+        .then((where) => console.log(`[postgres] connected: ${where}`))
+        .catch((err) => console.error(`[postgres] CONNECTION FAILED: ${err?.message || err}`));
     }
     void (async () => {
       const initialDb = loadDatabase();

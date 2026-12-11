@@ -1,13 +1,13 @@
 /**
- * SQL Server drop-in for the subset of the Supabase JS client this app uses.
+ * PostgreSQL drop-in for the subset of the Supabase JS client this app uses.
  *
  * The app's services were written against `supabase.from(table).select()...`.
  * Instead of rewriting ~60 call sites, this module offers the same chainable
  * API and sends each query, as a small JSON description (DbQuerySpec), to an
  * executor:
  *   - in the browser: `createHttpExecutor()` POSTs it to the Express server
- *     at /api/db/query, which runs it on SQL Server (server/sqlServerDb.ts)
- *   - on the server: the SQL Server executor is called directly
+ *     at /api/db/query, which runs it on PostgreSQL (server/postgresDb.ts)
+ *   - on the server: the PostgreSQL executor is called directly
  *
  * Supported: select (columns, count), insert, upsert (onConflict), update,
  * delete, eq/neq/gt/gte/lt/lte/like/ilike/in/is, order, range, limit,
@@ -83,7 +83,7 @@ function errorResult(message: string, status = 500, code?: string): DbResult {
   };
 }
 
-class SqlServerQueryBuilder implements PromiseLike<DbResult> {
+class DbQueryBuilder implements PromiseLike<DbResult> {
   private spec: DbQuerySpec;
   private resultMode: 'many' | 'single' | 'maybeSingle' = 'many';
 
@@ -264,17 +264,17 @@ class PollingChannel {
   }
 }
 
-export interface SqlServerClient {
-  from(table: string): SqlServerQueryBuilder;
+export interface DbClient {
+  from(table: string): DbQueryBuilder;
   channel(name: string): PollingChannel;
   removeChannel(channel: PollingChannel): Promise<'ok'>;
   removeAllChannels(): Promise<'ok'[]>;
 }
 
-export function createSqlServerClient(executor: DbExecutor): SqlServerClient {
+export function createDbClient(executor: DbExecutor): DbClient {
   const channels = new Set<PollingChannel>();
   return {
-    from: (table: string) => new SqlServerQueryBuilder(executor, table),
+    from: (table: string) => new DbQueryBuilder(executor, table),
     channel: () => {
       const ch = new PollingChannel(executor);
       channels.add(ch);

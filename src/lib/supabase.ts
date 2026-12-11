@@ -1,15 +1,16 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { createHttpExecutor, createSqlServerClient } from './sqlServerClient';
+import { createDbClient, createHttpExecutor } from './dbClient';
 
 /**
  * Data backend switch.
- *   VITE_DATA_BACKEND=sqlserver -> all `supabase.from(...)` calls go to the
- *                                  Express server (/api/db), which runs them on
- *                                  SQL Server. Realtime becomes 10-second polling.
- *   anything else (default)     -> Supabase, as before.
+ *   VITE_DATA_BACKEND=postgres -> all `supabase.from(...)` calls go to the
+ *                                 Express server (/api/db), which runs them on
+ *                                 PostgreSQL. Realtime becomes 10-second polling.
+ *   anything else (default)    -> Supabase, as before.
  */
-export const isSqlServerBackend =
-  String(import.meta.env.VITE_DATA_BACKEND || '').trim().toLowerCase() === 'sqlserver';
+export const isPostgresBackend = ['postgres', 'postgresql', 'pg'].includes(
+  String(import.meta.env.VITE_DATA_BACKEND || '').trim().toLowerCase()
+);
 
 function sanitizeSupabaseUrl(raw: unknown): string {
   const cleaned = String(raw ?? '')
@@ -38,7 +39,7 @@ const supabaseAnonKey = sanitizeSupabaseKey(
   import.meta.env.VITE_SUPABASE_ANON_KEY
 );
 
-export const isSupabaseConfigured = isSqlServerBackend || Boolean(
+export const isSupabaseConfigured = isPostgresBackend || Boolean(
   supabaseUrl &&
     supabaseAnonKey &&
     /^https?:\/\//i.test(supabaseUrl) &&
@@ -77,10 +78,10 @@ const corsSafeFetch: typeof fetch = (input, init) => {
   return fetchFn(input, nextInit);
 };
 
-// In SQL Server mode the drop-in client is typed as SupabaseClient so the
+// In PostgreSQL mode the drop-in client is typed as SupabaseClient so the
 // existing services compile unchanged; it implements the subset they use.
-export const supabase: SupabaseClient | null = isSqlServerBackend
-  ? (createSqlServerClient(createHttpExecutor()) as unknown as SupabaseClient)
+export const supabase: SupabaseClient | null = isPostgresBackend
+  ? (createDbClient(createHttpExecutor()) as unknown as SupabaseClient)
   : isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -113,7 +114,7 @@ export async function safeLocalApiFetch(
   // skip unnecessary /api/* roundtrips once detected or if not running on localhost/Express.
   if (
     typeof window !== 'undefined' &&
-    !isSqlServerBackend &&
+    !isPostgresBackend &&
     isSupabaseConfigured &&
     window.location.hostname.endsWith('.netlify.app')
   ) {

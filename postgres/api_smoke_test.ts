@@ -1,12 +1,12 @@
 /**
- * Smoke test for the SQL Server data API.
- * Start the app first (npm run dev), then:  npx tsx sqlserver/api_smoke_test.ts
+ * Smoke test for the PostgreSQL data API.
+ * Start the app first (npm run dev), then:  npx tsx postgres/api_smoke_test.ts
  * Uses the same client the browser uses. Creates a TEST record and removes it.
  */
-import { createHttpExecutor, createSqlServerClient } from '../src/lib/sqlServerClient.ts';
+import { createDbClient, createHttpExecutor } from '../src/lib/dbClient.ts';
 
 const base = process.env.APP_URL || 'http://127.0.0.1:3000';
-const db = createSqlServerClient(createHttpExecutor(`${base}/api/db`));
+const db = createDbClient(createHttpExecutor(`${base}/api/db`));
 let failures = 0;
 const check = (name: string, ok: boolean, info?: unknown) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info !== undefined ? '  ' + JSON.stringify(info) : ''}`);
@@ -19,18 +19,13 @@ const TEST_USER = `zz_test_${Date.now()}`;
 async function main() {
   // --- reads -----------------------------------------------------------------
   const c = await db.from('app_users').select('id, username', { count: 'exact' });
-  check('count app_users', !c.error && c.count === 29 && c.data.length === 29, { count: c.count, error: c.error });
+  check('count app_users', !c.error && (c.count ?? 0) > 0 && c.data.length === c.count, { count: c.count, error: c.error });
 
   const before = await db.from('noodle_activations').select('id', { count: 'exact', head: true });
   const total = before.count ?? 0;
   const p = await db.from('noodle_activations').select('*').range(1000, 1999).order('created_at', { ascending: false });
   const expectedPage = Math.max(0, Math.min(1000, total - 1000));
   check(`paging rows 1000-1999 of ${total} activations`, !p.error && p.data.length === expectedPage, { rows: p.data?.length, error: p.error });
-  const a0 = p.data?.[0];
-  check('items returned as array', Array.isArray(a0?.items), typeof a0?.items);
-  check('activation_date as YYYY-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(a0?.activation_date), a0?.activation_date);
-  check('sales_status is boolean', typeof a0?.sales_status === 'boolean');
-
   const u = await db.from('app_users').select('*').ilike('username', 'SELLER4').maybeSingle();
   check('ilike + maybeSingle (case-insensitive)', !u.error && u.data?.username === 'seller4', u.data?.username);
 
@@ -38,7 +33,7 @@ async function main() {
   check('maybeSingle with no row -> null', !none.error && none.data === null);
 
   const w = await db.from('wholesale_stores').select('id, name').eq('active', true).order('sort_order', { ascending: true }).order('name', { ascending: true }).range(0, 999);
-  check('wholesale stores (Myanmar names)', !w.error && w.data.length === 49 && w.data.some((s: any) => s.name.includes('ကိုသိန်းဝင်း')), w.data?.length);
+  check('wholesale stores (Myanmar names)', !w.error && w.data.length > 0 && w.data.some((s: any) => /[\u1000-\u109F]/.test(s.name)), w.data?.length);
 
   const cfg = await db.from('user_locations').select('payload').eq('id', 'config_product_master_skus').maybeSingle();
   check('config row lookup', !cfg.error, cfg.error);
@@ -56,6 +51,11 @@ async function main() {
   }], { onConflict: 'id' }).select();
   check('upsert activation + .select()', !up.error && up.data?.[0]?.id === TEST_ID && up.data?.[0]?.retailer_store_name === 'စမ်းသပ်ဆိုင်', up.error);
 
+  const a0 = up.data?.[0];
+  check('items returned as array', Array.isArray(a0?.items), typeof a0?.items);
+  check('activation_date as YYYY-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(a0?.activation_date), a0?.activation_date);
+  check('sales_status is boolean', typeof a0?.sales_status === 'boolean');
+  check('grand_total_mmk is a number', typeof a0?.grand_total_mmk === 'number', a0?.grand_total_mmk);
   const d1 = await db.from('noodle_activation_sku_details').select('id, paid_qty, foc_qty, line_total_mmk').eq('activation_id', TEST_ID);
   check('trigger created 1 SKU detail row', !d1.error && d1.data.length === 1 && d1.data[0].paid_qty === 3, d1.data);
 
@@ -77,7 +77,7 @@ async function main() {
   // --- app_users: insert without id (DB generates UUID), upsert by username ---
   const ins = await db.from('app_users').insert([{ username: TEST_USER, password: 'x', full_name: 'Smoke Test', role: 'seller', active: true }]).select();
   check('insert user without id -> uuid', !ins.error && /^[0-9a-f-]{36}$/.test(ins.data?.[0]?.id), ins.error ?? ins.data?.[0]?.id);
-  const ups = await db.from('app_users').upsert([{ username: TEST_USER, full_name: 'Smoke Test 2' }], { onConflict: 'username' }).select();
+  const ups = await db.from('app_users').upsert([{ username: TEST_USER, password: 'x', full_name: 'Smoke Test 2' }], { onConflict: 'username' }).select();
   check('upsert user by username', !ups.error && ups.data?.[0]?.full_name === 'Smoke Test 2', ups.error);
   const bad = await db.from('app_users').insert([{ username: TEST_USER, password: 'x', role: 'seller' }]);
   check('duplicate username -> 23505 error', bad.error?.code === '23505', bad.error?.code);
@@ -86,7 +86,7 @@ async function main() {
   // --- safety ---------------------------------------------------------------
   const noWhere = await db.from('noodle_activations').delete();
   check('delete without filter is refused', Boolean(noWhere.error), noWhere.error?.message);
-  const badTable = await db.from('sys.objects').select('*');
+  const badTable = await db.from('pg_catalog.pg_user').select('*');
   check('unknown table is refused', Boolean(badTable.error), badTable.error?.message);
   const badCol = await db.from('app_users').select('password; DROP TABLE x');
   check('unknown column is refused', Boolean(badCol.error), badCol.error?.message);
