@@ -5,7 +5,7 @@
 -- Safe to run again.
 --
 -- * app_users.uam_sub: the person's UAM account ID. The server fills it in at their first sign-in
---   (by matching the profile's username to their UAM username, Employee No. or email) and finds the
+--   (by matching the profile's username to their UAM username or Employee No.) and finds the
 --   profile by it afterwards (server/profile.ts).
 -- * Passwords are no longer used: the column is emptied and may be left empty.
 -- =============================================================================
