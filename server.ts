@@ -1119,7 +1119,9 @@ async function startServer() {
   } else {
     const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*all', (_req, res) => {
+    // Every other page (e.g. /auth/callback) is the app itself; unknown /api paths stay 404.
+    // A regular expression works the same in Express 4 and 5 ('*all' is Express 5 only).
+    app.get(/^(?!\/api\/).*/, (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
