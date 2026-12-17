@@ -4,8 +4,9 @@
  *
  * At each sign-in:
  *  1. the profile already linked to this UAM account, else
- *  2. an unlinked profile whose username is the person's UAM username, Employee No. or email (so an admin
- *     can prepare a profile, or rename an existing one, before the person's first sign-in), linked now, else
+ *  2. the one unlinked profile whose username is the person's UAM username or Employee No. (so an admin can
+ *     prepare a profile, or rename an existing one, before the person's first sign-in), linked now. Not by
+ *     email (UAM doesn't say it was checked), and nothing is linked when the two match different profiles, else
  *  3. a new profile (no route or region yet: an admin fills them in under Users).
  * The role and name always come from UAM, so access is managed in one place.
  */
@@ -30,16 +31,21 @@ export async function resolveProfile(who: UamIdentity, sql: Sql): Promise<Profil
   let row = (await sql('SELECT * FROM app_users WHERE uam_sub = $1', [who.sub])).rows[0];
 
   if (!row) {
-    const names = [who.username, who.employeeNo, who.email]
+    const names = [...new Set([who.username, who.employeeNo]
       .filter((v): v is string => Boolean(v))
-      .map((v) => v.toLowerCase());
-    row = (await sql(
-      `UPDATE app_users SET uam_sub = $1, updated_at = NOW()
-        WHERE id = (SELECT id FROM app_users WHERE uam_sub IS NULL AND lower(username) = ANY($2::text[])
-                     ORDER BY array_position($2::text[], lower(username)) LIMIT 1)
-        RETURNING *`,
-      [who.sub, names]
-    )).rows[0];
+      .map((v) => v.toLowerCase()))];
+    const candidates = (await sql(
+      'SELECT id FROM app_users WHERE uam_sub IS NULL AND lower(username) = ANY($1::text[])',
+      [names]
+    )).rows;
+    if (candidates.length === 1) {
+      row = (await sql(
+        `UPDATE app_users SET uam_sub = $1, updated_at = NOW()
+          WHERE id = $2 AND uam_sub IS NULL
+          RETURNING *`,
+        [who.sub, candidates[0].id]
+      )).rows[0];
+    }
     if (row) linked = 'matched';
   }
 

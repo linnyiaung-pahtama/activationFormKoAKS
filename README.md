@@ -37,7 +37,7 @@ several gets the highest).
 - Every `/api` call needs the UAM access token (`server/uamAuth.ts` checks signature, issuer,
   audience, expiry). No role in this app: 403.
 - At the first sign-in the server links the person to their profile in `app_users`
-  (by username, Employee No. or email), or creates one. Name and role then follow UAM on every
+  (an unlinked one named after their UAM username or Employee No.), or creates one. Name and role then follow UAM on every
   sign-in. Routes, region and the supervisor/manager chain are still set on the Users tab.
 - Only admins can change profiles. Passwords and the UAM link are never sent to the browser.
 - Offline, a seller who signed in on the device before can keep filling in forms; records are
