@@ -296,17 +296,26 @@ export function createDbClient(executor: DbExecutor): DbClient {
   };
 }
 
+export interface HttpExecutorOptions {
+  /** Extra headers for every request (the browser adds the UAM sign-in here). */
+  headers?: () => Promise<Record<string, string>>;
+  /** Called when the server answers 401 (the sign-in is missing or has expired). */
+  onUnauthorized?: () => void;
+}
+
 /** Browser executor: sends queries to the Express server. */
-export function createHttpExecutor(baseUrl = '/api/db'): DbExecutor {
+export function createHttpExecutor(baseUrl = '/api/db', options: HttpExecutorOptions = {}): DbExecutor {
+  const extraHeaders = async () => (options.headers ? await options.headers().catch(() => ({})) : {});
   return {
     async query(spec) {
       let res: Response;
       try {
         res = await fetch(`${baseUrl}/query`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(await extraHeaders()) },
           body: JSON.stringify(spec),
         });
+        if (res.status === 401) options.onUnauthorized?.();
       } catch (err) {
         return errorResult(
           `Cannot reach the app server (${err instanceof Error ? err.message : String(err)})`,
@@ -329,7 +338,8 @@ export function createHttpExecutor(baseUrl = '/api/db'): DbExecutor {
     },
     async versions() {
       try {
-        const res = await fetch(`${baseUrl}/versions`, { cache: 'no-store' });
+        const res = await fetch(`${baseUrl}/versions`, { cache: 'no-store', headers: await extraHeaders() });
+        if (res.status === 401) options.onUnauthorized?.();
         if (!res.ok) return null;
         return (await res.json()) as Record<string, number>;
       } catch {

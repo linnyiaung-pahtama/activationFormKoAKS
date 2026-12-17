@@ -535,6 +535,20 @@ export function getTableVersions(): Record<string, number> {
   return { __instance: instanceId, ...tableVersions };
 }
 
+/**
+ * A parameterised query for server code (e.g. linking a UAM sign-in to its profile). Text is written by
+ * the server, never taken from a request; values go in as $n. Pass `changes` to tell open browsers.
+ */
+export async function sqlQuery(
+  text: string,
+  params: unknown[] = [],
+  changes?: string
+): Promise<{ rows: Record<string, any>[] }> {
+  const result = await getPool().query(text, params);
+  if (changes && result.rowCount) bumpVersion(changes);
+  return { rows: result.rows };
+}
+
 function toDbError(err: unknown): { error: DbError; status: number } {
   if (err instanceof QueryError) {
     return { error: { message: err.message, code: err.code, details: null, hint: null }, status: err.status };

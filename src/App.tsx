@@ -14,7 +14,7 @@ import {
   Sun,
   Moon,
 } from 'lucide-react';
-import { LoginView } from './components/LoginView';
+import { SignInScreen } from './components/SignInScreen';
 import { ActivationForm } from './components/ActivationForm';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { UserManagementPanel } from './components/UserManagementPanel';
@@ -39,7 +39,6 @@ import {
   handleUpdateUser as syncUserAccountToSupabase,
   insertActivationRecord,
   removeRecordFromPendingQueue,
-  resetAllUserPasswordsToDefault,
   saveActiveSessionUser,
   saveStoredActiveTab,
   subscribeToRealtimeSync,
@@ -48,8 +47,9 @@ import {
   toggleUserActiveStatus,
   updateActivationRecord,
   updateProductInMasterList,
-  updateUserPassword,
 } from './services/dataService';
+import { loadSignedInUser, type SignInResult } from './services/session';
+import { SIGN_IN_NEEDED_EVENT, signOut, startSignIn } from './lib/uamAuth';
 import {
   NoodleActivationRecord,
   SkuDefinition,
@@ -76,9 +76,15 @@ export default function App() {
   const [isProductMasterOpen, setIsProductMasterOpen] =
     useState<boolean>(false);
 
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
-    getActiveSessionUser()
-  );
+  // Set only after signing in through the Access Portal (services/session.ts).
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [signIn, setSignIn] = useState<{
+    state: 'starting' | 'no-access' | 'error';
+    message?: string;
+  }>({ state: 'starting' });
+  // Signed in on this device earlier but offline now: records wait in the queue until a real sign-in.
+  const [isOfflineSession, setIsOfflineSession] = useState<boolean>(false);
+  const [signInNeeded, setSignInNeeded] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
     const saved = getActiveSessionUser();
     const storedTab = getStoredActiveTab();
@@ -177,7 +183,10 @@ export default function App() {
     setRecords(data);
   }, []);
 
+  const isSignedIn = currentUser !== null && !isOfflineSession;
+
   useEffect(() => {
+    if (!isSignedIn) return; // the server answers only after signing in
     let mounted = true;
     fetchLiveUsers().then(async (liveUsers) => {
       if (!mounted) return;
@@ -188,18 +197,6 @@ export default function App() {
           liveCount > 0 ? Math.max(liveCount, liveUsers.length) : liveUsers.length
         );
       }
-      const savedSession = getActiveSessionUser();
-      if (savedSession) {
-        const refreshedUser = liveUsers.find(
-          (u) =>
-            u.id === savedSession.id ||
-            u.username.toLowerCase() === savedSession.username.toLowerCase()
-        );
-        if (refreshedUser && refreshedUser.active) {
-          setCurrentUser(refreshedUser);
-          saveActiveSessionUser(refreshedUser);
-        }
-      }
     });
     fetchLiveProductMasterList().then((liveSkus) => {
       if (mounted) {
@@ -209,7 +206,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isSignedIn]);
 
   const handleManualSyncAllToSupabase = useCallback(async () => {
     setIsSyncingAllData(true);
@@ -331,10 +328,10 @@ export default function App() {
   }, [refreshPendingQueue]);
 
   useEffect(() => {
-    if (effectiveOnline && pendingQueue.length > 0) {
+    if (isSignedIn && effectiveOnline && pendingQueue.length > 0) {
       void handleSyncPendingNow();
     }
-  }, [effectiveOnline, pendingQueue.length, handleSyncPendingNow]);
+  }, [isSignedIn, effectiveOnline, pendingQueue.length, handleSyncPendingNow]);
 
   useEffect(() => {
     if (activeTab === 'users' && currentUser?.role !== UserRole.ADMIN) {
@@ -351,6 +348,7 @@ export default function App() {
   }, [currentUser, activeTab, loadScopedRecords]);
 
   useEffect(() => {
+    if (!isSignedIn) return undefined;
     const unsubscribe = subscribeToRealtimeSync({
       onActivationsChanged: () => {
         if (currentUser) {
@@ -377,26 +375,43 @@ export default function App() {
     return () => {
       unsubscribe();
     };
-  }, [currentUser, loadScopedRecords]);
+  }, [isSignedIn, currentUser, loadScopedRecords]);
 
-  const handleLoginSuccess = async (user: UserAccount) => {
+  // The live user list and product list load in the effect above once signed in;
+  // records load in the effect that watches currentUser.
+  const handleLoginSuccess = (user: UserAccount) => {
     saveActiveSessionUser(user);
     setCurrentUser(user);
-    if (user.role === UserRole.SELLER) {
-      setActiveTab('form');
-    } else {
-      setActiveTab('dashboard');
-    }
-    const [liveUsers] = await Promise.all([
-      fetchLiveUsers(),
-      loadScopedRecords(user),
-    ]);
-    setUsers(liveUsers);
-    const liveCount = await fetchRegisteredUsersCountInSupabase();
-    setRegisteredSupabaseUserCount(
-      liveCount > 0 ? Math.max(liveCount, liveUsers.length) : liveUsers.length
-    );
+    setActiveTab(user.role === UserRole.SELLER ? 'form' : 'dashboard');
   };
+
+  // Sign in through the Access Portal at start-up (and again after coming back online).
+  const runSignIn = useCallback(async () => {
+    const result: SignInResult = await loadSignedInUser();
+    if (result.kind === 'signed-in' || result.kind === 'offline') {
+      setIsOfflineSession(result.kind === 'offline');
+      setSignInNeeded(false);
+      handleLoginSuccess(result.user);
+    } else if (result.kind === 'no-access' || result.kind === 'error') {
+      setSignIn({ state: result.kind, message: result.message });
+    }
+    // 'redirecting': the browser is on its way to the Access Portal
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    void runSignIn();
+  }, [runSignIn]);
+
+  useEffect(() => {
+    if (isOfflineSession && isBrowserOnline) void runSignIn();
+  }, [isOfflineSession, isBrowserOnline, runSignIn]);
+
+  useEffect(() => {
+    const onNeeded = () => setSignInNeeded(true);
+    window.addEventListener(SIGN_IN_NEEDED_EVENT, onNeeded);
+    return () => window.removeEventListener(SIGN_IN_NEEDED_EVENT, onNeeded);
+  }, []);
 
   const handleLogout = () => {
     saveActiveSessionUser(null);
@@ -404,6 +419,7 @@ export default function App() {
     setRecords([]);
     setEditingRecord(null);
     setInvoiceModalRecord(null);
+    void signOut(); // also signs out of the Access Portal
   };
 
   const handleSubmitActivation = async (newRecord: NoodleActivationRecord) => {
@@ -440,18 +456,6 @@ export default function App() {
     if (currentUser) {
       await loadScopedRecords(currentUser);
     }
-  };
-
-  const handlePasswordChange = async (userId: string, newPass: string) => {
-    const updated = await updateUserPassword(userId, newPass);
-    setUsers(updated);
-    if (currentUser && currentUser.id === userId) {
-      const refreshed = updated.find((u) => u.id === userId) || null;
-      setCurrentUser(refreshed);
-      saveActiveSessionUser(refreshed);
-    }
-    const liveUsers = await fetchLiveUsers();
-    setUsers(liveUsers);
   };
 
   const handleUpdateUser = async (
@@ -496,13 +500,6 @@ export default function App() {
     setUsers(liveUsers);
   };
 
-  const handleResetAllPasswords = async () => {
-    const updated = await resetAllUserPasswordsToDefault();
-    setUsers(updated);
-    const liveUsers = await fetchLiveUsers();
-    setUsers(liveUsers);
-  };
-
   const handleAddSku = (newSku: SkuDefinition) => {
     const updated = addProductToMasterList(newSku);
     setSkus(updated);
@@ -524,7 +521,17 @@ export default function App() {
   };
 
   if (!currentUser) {
-    return <LoginView users={users} onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <SignInScreen
+        state={signIn.state}
+        message={signIn.message}
+        onTryAgain={() => {
+          setSignIn({ state: 'starting' });
+          void startSignIn();
+        }}
+        onSignOut={() => void signOut()}
+      />
+    );
   }
 
   return (
@@ -803,6 +810,24 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="no-print flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 min-w-0 overflow-x-hidden">
+        {(signInNeeded || isOfflineSession) && (
+          <div className="mb-5 bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold px-4 py-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="break-words">
+              {signInNeeded
+                ? 'Your sign-in has expired. Unsent records stay on this device until you sign in again.'
+                : 'Offline: records you save stay on this device and are sent after you sign in online.'}
+            </span>
+            {signInNeeded && (
+              <button
+                type="button"
+                onClick={() => void startSignIn()}
+                className="shrink-0 min-h-[36px] px-3 py-1.5 text-xs font-semibold text-white bg-[#0F2C59] hover:bg-[#1E3E62] rounded-lg cursor-pointer"
+              >
+                Sign in again
+              </button>
+            )}
+          </div>
+        )}
         {manualSyncBanner && (
           <div className="mb-5 bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-semibold px-4 py-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -853,11 +878,9 @@ export default function App() {
             users={users}
             registeredSupabaseUserCount={registeredSupabaseUserCount}
             onManualSyncAllData={handleManualSyncAllToSupabase}
-            onUpdatePassword={handlePasswordChange}
             onUpdateUserAccount={handleUpdateUser}
             onAddUserAccount={handleAddUserAccount}
             onToggleUserActive={handleToggleUserActive}
-            onResetAllPasswords={handleResetAllPasswords}
             onUsersSynced={(syncedUsers) => {
               setUsers(syncedUsers);
               setRegisteredSupabaseUserCount((prev) =>

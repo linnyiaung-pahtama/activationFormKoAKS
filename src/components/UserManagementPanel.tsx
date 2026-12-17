@@ -52,14 +52,12 @@ interface UserManagementPanelProps {
   users: UserAccount[];
   registeredSupabaseUserCount?: number;
   onManualSyncAllData?: () => Promise<void> | void;
-  onUpdatePassword: (userId: string, newPass: string) => Promise<void> | void;
   onUpdateUserAccount: (
     updatedUser: UserAccount,
     previousUsername?: string
   ) => Promise<void> | void;
   onAddUserAccount: (newUser: UserAccount) => Promise<void> | void;
   onToggleUserActive: (userId: string) => Promise<void> | void;
-  onResetAllPasswords: () => Promise<void> | void;
   onUsersSynced?: (users: UserAccount[]) => void;
 }
 
@@ -71,7 +69,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   onUpdateUserAccount,
   onAddUserAccount,
   onToggleUserActive,
-  onResetAllPasswords,
   onUsersSynced,
 }) => {
   const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
@@ -79,19 +76,16 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [isSyncingUser, setIsSyncingUser] = useState<boolean>(false);
   const [isBulkSyncing, setIsBulkSyncing] = useState<boolean>(false);
-  const [confirmBulkReset, setConfirmBulkReset] = useState<boolean>(false);
   const [syncSummary, setSyncSummary] = useState<BulkUserSyncSummary | null>(
     () => getLastBulkUserSyncSummary()
   );
 
   const [editUsername, setEditUsername] = useState<string>('');
   const [editFullName, setEditFullName] = useState<string>('');
-  const [editRole, setEditRole] = useState<UserRole>(UserRole.SELLER);
   const [editRouteCode, setEditRouteCode] = useState<string>('');
   const [editRegionScope, setEditRegionScope] = useState<string>('');
   const [editSupervisor, setEditSupervisor] = useState<string>('');
   const [editManager, setEditManager] = useState<string>('');
-  const [editPassword, setEditPassword] = useState<string>('');
 
   const [showAddUserForm, setShowAddUserForm] = useState<boolean>(false);
   const [newUsername, setNewUsername] = useState<string>('');
@@ -101,7 +95,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   const [newRegionScope, setNewRegionScope] = useState<string>('Yangon East');
   const [newSupervisor, setNewSupervisor] = useState<string>('supervisor1');
   const [newManager, setNewManager] = useState<string>('manager1');
-  const [newPassword, setNewPassword] = useState<string>('password123');
 
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [copiedSql, setCopiedSql] = useState<boolean>(false);
@@ -311,22 +304,16 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
     setEditingUserId(u.id);
     setEditUsername(u.username);
     setEditFullName(u.fullName);
-    setEditRole(u.role);
     setEditRouteCode(u.routeCode);
     setEditRegionScope(u.regionScope);
     setEditSupervisor(u.supervisorUsername || '');
     setEditManager(u.managerUsername || '');
-    setEditPassword(u.password);
     setStatusBanner(null);
   };
 
   const handleUpdateUser = async (originalUser: UserAccount) => {
     if (!editUsername.trim() || !editFullName.trim()) {
       setStatusBanner('Username and Full Name cannot be blank.');
-      return;
-    }
-    if (editPassword.trim().length < 4) {
-      setStatusBanner('Password must be at least 4 characters.');
       return;
     }
 
@@ -346,12 +333,11 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
       ...originalUser,
       username: editUsername.trim(),
       fullName: editFullName.trim(),
-      role: editRole,
+      // the role comes from the Access Portal (UAM) at each sign-in
       routeCode: editRouteCode.trim() || 'ALL-ROUTES',
       regionScope: editRegionScope.trim() || 'All Regions',
       supervisorUsername: editSupervisor.trim() || undefined,
       managerUsername: editManager.trim() || undefined,
-      password: editPassword.trim(),
     };
 
     setIsSyncingUser(true);
@@ -383,7 +369,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
     const created: UserAccount = {
       id: `usr-${Date.now()}`,
       username: newUsername.trim(),
-      password: newPassword.trim() || 'password123',
+      password: '', // not used: people sign in through the Access Portal
       fullName: newFullName.trim(),
       role: newRole,
       routeCode: newRouteCode.trim() || 'RT-NEW',
@@ -400,7 +386,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
       setNewFullName('');
       setShowAddUserForm(false);
       setStatusBanner(
-        `Created new account "${created.username}" (${created.fullName}) with role ${created.role}.`
+        `Created profile "${created.username}" (${created.fullName}). It is linked when someone with that Access Portal username or Employee No. signs in.`
       );
     } finally {
       setIsSyncingUser(false);
@@ -448,8 +434,14 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
               {registeredSupabaseUserCount ??
                 syncSummary?.syncedInSupabaseCount ??
                 users.length}{' '}
-              · Manage roles, routes, passwords, wholesale stores, and Supabase
+              · Manage routes, reporting lines, wholesale stores, and Supabase
               SQL schema.
+            </p>
+            <p className="text-xs text-slate-500 break-words">
+              People sign in with their Access Portal account, and their role is
+              set there. A profile is created at someone&apos;s first sign-in;
+              to prepare one, use their Access Portal username or Employee No.
+              as the username.
             </p>
           </div>
 
@@ -504,43 +496,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                 </span>
               </button>
 
-              {confirmBulkReset ? (
-                <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-300 rounded-lg px-2.5 py-1.5">
-                  <span className="text-xs font-semibold text-rose-900">
-                    Reset all to password123?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmBulkReset(false);
-                      void onResetAllPasswords();
-                      setEditingUserId(null);
-                      setStatusBanner(
-                        'All accounts have been reset to default password ("password123").'
-                      );
-                    }}
-                    className="px-2.5 py-1 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded cursor-pointer"
-                  >
-                    Confirm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmBulkReset(false)}
-                    className="px-2 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmBulkReset(true)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  Bulk Password Reset
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -553,7 +508,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
               <h3 className="text-sm font-semibold text-slate-900">
-                Create New User Account
+                Prepare a User Profile
               </h3>
               <button
                 type="button"
@@ -573,7 +528,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   type="text"
                   value={newUsername}
                   onChange={(e) => setNewUsername(e.target.value)}
-                  placeholder="e.g., seller16"
+                  placeholder="Access Portal username or Employee No."
                   required
                   className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
@@ -593,7 +548,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Role <span className="text-rose-600">*</span>
+                  Role (until they sign in)
                 </label>
                 <select
                   value={newRole}
@@ -609,18 +564,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   </option>
                   <option value={UserRole.ADMIN}>Admin</option>
                 </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Password <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  className="w-full px-3 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -1145,7 +1088,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                 <th className="py-3 px-4">Role</th>
                 <th className="py-3 px-4">Route / Scope</th>
                 <th className="py-3 px-4">Reporting Line</th>
-                <th className="py-3 px-4">Password</th>
                 <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
@@ -1188,31 +1130,13 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                     </td>
 
                     <td className="py-3 px-4 text-slate-700 whitespace-nowrap align-top">
-                      {isEditing ? (
-                        <select
-                          value={editRole}
-                          onChange={(e) =>
-                            setEditRole(e.target.value as UserRole)
-                          }
-                          className="px-2.5 py-1.5 text-xs bg-white border border-amber-400 rounded-md text-slate-900"
-                        >
-                          <option value={UserRole.ADMIN}>Admin</option>
-                          <option value={UserRole.NSM}>
-                            National Sales Manager (NSM)
-                          </option>
-                          <option value={UserRole.BRAND_MANAGER}>
-                            Brand Manager
-                          </option>
-                          <option value={UserRole.MANAGER}>Manager</option>
-                          <option value={UserRole.SUPERVISOR}>
-                            Supervisor
-                          </option>
-                          <option value={UserRole.SELLER}>Seller</option>
-                        </select>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 capitalize font-medium">
-                          <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-                          {u.role.replace('_', ' ')}
+                      <span className="inline-flex items-center gap-1 capitalize font-medium">
+                        <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                        {u.role.replace('_', ' ')}
+                      </span>
+                      {isEditing && (
+                        <span className="block mt-1 text-[11px] text-slate-500 normal-case">
+                          Set in the Access Portal
                         </span>
                       )}
                     </td>
@@ -1267,19 +1191,6 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-700 whitespace-nowrap align-top">
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editPassword}
-                          onChange={(e) => setEditPassword(e.target.value)}
-                          className="w-32 px-2.5 py-1.5 text-xs font-mono bg-white border border-amber-400 rounded-md text-slate-900"
-                        />
-                      ) : (
-                        u.password
-                      )}
-                    </td>
-
                     <td className="py-3 px-5 text-right whitespace-nowrap align-top">
                       {isEditing ? (
                         <div className="inline-flex items-center gap-1.5 justify-end">
@@ -1302,35 +1213,15 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                         </div>
                       ) : (
                         <div className="inline-flex items-center gap-2 justify-end">
-                          <button
-                            type="button"
-                            onClick={() => startEditingUser(u)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            {isAdmin ? (
-                              <>
-                                <Edit3 className="w-3.5 h-3.5" />
-                                Edit
-                              </>
-                            ) : (
-                              <>
-                                <KeyRound className="w-3.5 h-3.5" />
-                                Password
-                              </>
-                            )}
-                          </button>
-
-                          {isAdmin && u.username !== 'admin' && (
+                          {/* Access (and taking it away) is managed in the Access Portal; admins edit the app's details. */}
+                          {isAdmin && (
                             <button
                               type="button"
-                              onClick={() => void onToggleUserActive(u.id)}
-                              className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                                u.active
-                                  ? 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100'
-                                  : 'text-rose-800 bg-rose-50 hover:bg-rose-100'
-                              }`}
+                              onClick={() => startEditingUser(u)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                             >
-                              {u.active ? 'Active' : 'Inactive'}
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Edit
                             </button>
                           )}
                         </div>

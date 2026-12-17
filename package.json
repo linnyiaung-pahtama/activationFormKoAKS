@@ -9,7 +9,8 @@
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test server/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -22,8 +23,10 @@
     "express": "^4.21.2",
     "html-to-image": "^1.11.13",
     "html2canvas": "^1.4.1",
+    "jose": "^6.3.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "oidc-client-ts": "^3.5.0",
     "pg": "^8.23.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

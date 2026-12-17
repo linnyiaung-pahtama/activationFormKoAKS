@@ -7,7 +7,11 @@ import {
   getTableVersions,
   isPostgresBackend,
   serverDbExecutor,
+  sqlQuery,
 } from './server/postgresDb.ts';
+import { requireUam, uamConfigured, type UamRequest } from './server/uamAuth.ts';
+import { AccessDenied, authorizeQuery, redactResult, withoutPasswords } from './server/dbAccess.ts';
+import { resolveProfile } from './server/profile.ts';
 import { createDbClient } from './src/lib/dbClient.ts';
 import fs from 'fs';
 import path from 'path';
@@ -660,14 +664,57 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  // Sign-in settings for the browser (public values only), so test and production differ only in .env.
+  app.get('/auth/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      issuer: (process.env.UAM_ISSUER || '').trim().replace(/\/+$/, ''),
+      clientId: (process.env.UAM_CLIENT_ID || '').trim(),
+    });
+  });
+
+  // Every /api request needs a valid UAM sign-in with a role in this app (server/uamAuth.ts).
+  if (!uamConfigured()) {
+    console.error('[uam] UAM_ISSUER / UAM_CLIENT_ID are not set: every /api request will be refused.');
+  }
+  app.use('/api', requireUam);
+
+  // The signed-in person's profile (linked to their UAM account at the first sign-in; server/profile.ts).
+  app.get('/api/me', async (req: UamRequest, res) => {
+    if (!isPostgresBackend()) {
+      res.status(503).json({ error: 'The database is not set up (DATA_BACKEND).' });
+      return;
+    }
+    try {
+      const { profile, linked } = await resolveProfile(req.uam!, (text, params) =>
+        sqlQuery(text, params, 'app_users')
+      );
+      if (linked !== 'existing') {
+        console.log(`[uam] ${req.uam!.username} signed in for the first time: profile ${linked} (${profile.username})`);
+      }
+      res.json({ profile, role: req.uam!.role });
+    } catch (err) {
+      console.error('[uam] profile:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Could not load your profile. Please try again.' });
+    }
+  });
+
   // PostgreSQL data API (used by src/lib/dbClient.ts). Registered before
   // the global 5mb JSON parser because bulk syncs can send large batches.
-  app.post('/api/db/query', express.json({ limit: '50mb' }), async (req, res) => {
+  app.post('/api/db/query', express.json({ limit: '50mb' }), async (req: UamRequest, res) => {
     if (!isPostgresBackend()) {
       res.status(404).json({ data: null, error: { message: 'PostgreSQL backend is not enabled (DATA_BACKEND)' } });
       return;
     }
-    const result = await executeDbQuery(req.body);
+    let spec;
+    try {
+      spec = authorizeQuery(req.body, req.uam!);
+    } catch (err) {
+      const status = err instanceof AccessDenied ? err.status : 403;
+      res.status(status).json({ data: null, error: { message: (err as Error).message, code: String(status) }, count: null, status, statusText: 'Error' });
+      return;
+    }
+    const result = redactResult(spec, await executeDbQuery(spec));
     res.status(result.error ? result.status : 200).json(result);
   });
 
@@ -709,48 +756,24 @@ async function startServer() {
       db.users = mergeServerUsers(db.users, liveUsers);
       saveDatabase(db);
     }
-    res.json({ users: db.users });
+    res.json({ users: withoutPasswords(db.users) });
   });
 
-  app.post('/api/auth/login', async (req, res) => {
-    const { username, password } = req.body as {
-      username?: string;
-      password?: string;
-    };
-    const db = loadDatabase();
-    const liveUsers = await hydrateServerUsersFromSupabase();
-    if (liveUsers && liveUsers.length > 0) {
-      db.users = mergeServerUsers(db.users, liveUsers);
-      saveDatabase(db);
-    }
-
-    const trimmed = (username || '').trim().toLowerCase();
-    const matched = db.users.find((u) => u.username.toLowerCase() === trimmed);
-
-    if (!matched) {
-      res
-        .status(401)
-        .json({ error: 'Username not found. Please check your username.' });
-      return;
-    }
-    if (!matched.active) {
-      res.status(403).json({
-        error:
-          'This account is currently inactive. Contact the System Administrator.',
-      });
-      return;
-    }
-    if (matched.password !== password) {
-      res
-        .status(401)
-        .json({ error: 'Invalid password for the selected account.' });
-      return;
-    }
-
-    res.json({ user: matched });
+  // People sign in through the Access Portal (UAM) now: no passwords here.
+  app.post('/api/auth/login', (_req, res) => {
+    res.status(410).json({ error: 'Sign in through the Access Portal.' });
   });
 
-  app.put('/api/users', (req, res) => {
+  // Changing user profiles is for admins only.
+  const adminOnly = (req: UamRequest, res: express.Response, next: express.NextFunction) => {
+    if (req.uam?.role !== 'admin') {
+      res.status(403).json({ error: 'Only an admin can change user profiles.' });
+      return;
+    }
+    next();
+  };
+
+  app.put('/api/users', adminOnly, (req, res) => {
     const { users } = req.body as { users?: UserAccount[] };
     if (!Array.isArray(users)) {
       res.status(400).json({ error: 'Invalid users payload' });
@@ -759,10 +782,10 @@ async function startServer() {
     const db = loadDatabase();
     db.users = mergeServerUsers(db.users, users);
     saveDatabase(db);
-    res.json({ ok: true, users: db.users });
+    res.json({ ok: true, users: withoutPasswords(db.users) });
   });
 
-  app.put('/api/users/:id', (req, res) => {
+  app.put('/api/users/:id', adminOnly, (req, res) => {
     const { id } = req.params;
     const { user, previousUsername } = req.body as {
       user?: UserAccount;
@@ -821,7 +844,7 @@ async function startServer() {
     });
 
     saveDatabase(db);
-    res.json({ ok: true, user: normalizedUser, users: db.users });
+    res.json({ ok: true, user: normalizedUser, users: withoutPasswords(db.users) });
   });
 
   // 2. Product Master SKUs API

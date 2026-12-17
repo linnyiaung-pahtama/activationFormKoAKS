@@ -23,7 +23,8 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE TABLE IF NOT EXISTS public.app_users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   username TEXT UNIQUE NOT NULL,
-  password TEXT NOT NULL,
+  password TEXT, -- not used: people sign in through the Access Portal (UAM)
+  uam_sub TEXT, -- UAM account ID, filled in at the first sign-in (see 06_uam_signin.sql)
   full_name TEXT NOT NULL DEFAULT '',
   role TEXT NOT NULL DEFAULT 'seller' CHECK (role IN ('admin', 'nsm', 'brand_manager', 'manager', 'supervisor', 'seller')),
   route_code TEXT NOT NULL DEFAULT 'ALL-ROUTES',
@@ -38,37 +39,39 @@ CREATE TABLE IF NOT EXISTS public.app_users (
 CREATE INDEX IF NOT EXISTS idx_app_users_username ON public.app_users (username);
 CREATE INDEX IF NOT EXISTS idx_app_users_role ON public.app_users (role);
 CREATE INDEX IF NOT EXISTS idx_app_users_route_code ON public.app_users (route_code);
+ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS uam_sub TEXT; -- older databases (06_uam_signin.sql)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_uam_sub ON public.app_users (uam_sub) WHERE uam_sub IS NOT NULL;
 
 
 INSERT INTO public.app_users (id, username, password, full_name, role, route_code, region_scope, supervisor_username, manager_username, active)
 VALUES
-  ('00000000-0000-4000-8000-000000000001', 'admin', 'password123', 'U Kyaw Zay Ya (System Admin)', 'admin', 'ALL-ROUTES', 'All Regions (National)', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000099', 'nsm1', 'password123', 'U Myo Min (National Sales Manager)', 'nsm', 'ALL-BRANCHES', 'National Head Office (All Branches)', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000098', 'brandmanager1', 'password123', 'Daw Phyu Phyu Thin (Brand Manager - Shaloot)', 'brand_manager', 'BRAND-ALL', 'Brand Portfolio (National)', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000101', 'manager1', 'password123', 'U Aung Ko Latt (Yangon East & West)', 'manager', 'MGR-YGN-EW', 'Yangon East & West', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000102', 'manager2', 'password123', 'Daw Su Su Hlaing (Yangon North)', 'manager', 'MGR-YGN-N', 'Yangon North', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000103', 'manager3', 'password123', 'U Min Thu (Mandalay Central)', 'manager', 'MGR-MDY-C', 'Mandalay Central', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000104', 'manager4', 'password123', 'U Zaw Win Naing (Naypyitaw & Bago)', 'manager', 'MGR-NPT-S', 'Naypyitaw & Bago', NULL, NULL, TRUE),
-  ('00000000-0000-4000-8000-000000000201', 'supervisor1', 'password123', 'Ko Thura Aung (Team Alpha - YGN East)', 'supervisor', 'SUP-TEAM-01', 'Yangon East', NULL, 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000202', 'supervisor2', 'password123', 'Ko Htet Naing (Team Beta - YGN West)', 'supervisor', 'SUP-TEAM-02', 'Yangon West', NULL, 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000203', 'supervisor3', 'password123', 'Ma Phyu Phyu Thin (Team Gamma - YGN North)', 'supervisor', 'SUP-TEAM-03', 'Yangon North', NULL, 'manager2', TRUE),
-  ('00000000-0000-4000-8000-000000000204', 'supervisor4', 'password123', 'Ko Ye Yint (Team Delta - Mandalay)', 'supervisor', 'SUP-TEAM-04', 'Mandalay Central', NULL, 'manager3', TRUE),
-  ('00000000-0000-4000-8000-000000000205', 'supervisor5', 'password123', 'Ko Nay Lin (Team Epsilon - NPT/Bago)', 'supervisor', 'SUP-TEAM-05', 'Naypyitaw & Bago', NULL, 'manager4', TRUE),
-  ('7ff1e036-e3e8-48c7-b071-de40ac76d8be', 'seller1', 'password123', 'Kyaw Swar Lin', 'seller', 'RT-YGN-01', 'Yangon East', 'supervisor1', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000302', 'seller2', 'password123', 'Zin Mar Oo', 'seller', 'RT-YGN-02', 'Yangon East', 'supervisor1', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000303', 'seller3', 'password123', 'Wai Yan Phyo', 'seller', 'RT-YGN-03', 'Yangon East', 'supervisor1', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000304', 'seller4', 'password123', 'Myo Min Hein', 'seller', 'RT-YGN-04', 'Yangon West', 'supervisor2', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000305', 'seller5', 'password123', 'Eiandar Kyaw', 'seller', 'RT-YGN-05', 'Yangon West', 'supervisor2', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000306', 'seller6', 'password123', 'Soe Pyae Aung', 'seller', 'RT-YGN-06', 'Yangon West', 'supervisor2', 'manager1', TRUE),
-  ('00000000-0000-4000-8000-000000000307', 'seller7', 'password123', 'Hnin Wai Lwin', 'seller', 'RT-YGN-07', 'Yangon North', 'supervisor3', 'manager2', TRUE),
-  ('00000000-0000-4000-8000-000000000308', 'seller8', 'password123', 'Kaung Myat Thu', 'seller', 'RT-YGN-08', 'Yangon North', 'supervisor3', 'manager2', TRUE),
-  ('00000000-0000-4000-8000-000000000309', 'seller9', 'password123', 'May Thu Aung', 'seller', 'RT-YGN-09', 'Yangon North', 'supervisor3', 'manager2', TRUE),
-  ('00000000-0000-4000-8000-000000000310', 'seller10', 'password123', 'Aung Myo Khaing', 'seller', 'RT-MDY-10', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
-  ('00000000-0000-4000-8000-000000000311', 'seller11', 'password123', 'Thazin Nwe', 'seller', 'RT-MDY-11', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
-  ('00000000-0000-4000-8000-000000000312', 'seller12', 'password123', 'Pyae Sone Tun', 'seller', 'RT-MDY-12', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
-  ('00000000-0000-4000-8000-000000000313', 'seller13', 'password123', 'Nandar Lin', 'seller', 'RT-NPT-13', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE),
-  ('00000000-0000-4000-8000-000000000314', 'seller14', 'password123', 'Chit Ko Ko', 'seller', 'RT-NPT-14', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE),
-  ('00000000-0000-4000-8000-000000000315', 'seller15', 'password123', 'Su Myat Noe', 'seller', 'RT-BGO-15', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE)
+  ('00000000-0000-4000-8000-000000000001', 'admin', NULL, 'U Kyaw Zay Ya (System Admin)', 'admin', 'ALL-ROUTES', 'All Regions (National)', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000099', 'nsm1', NULL, 'U Myo Min (National Sales Manager)', 'nsm', 'ALL-BRANCHES', 'National Head Office (All Branches)', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000098', 'brandmanager1', NULL, 'Daw Phyu Phyu Thin (Brand Manager - Shaloot)', 'brand_manager', 'BRAND-ALL', 'Brand Portfolio (National)', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000101', 'manager1', NULL, 'U Aung Ko Latt (Yangon East & West)', 'manager', 'MGR-YGN-EW', 'Yangon East & West', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000102', 'manager2', NULL, 'Daw Su Su Hlaing (Yangon North)', 'manager', 'MGR-YGN-N', 'Yangon North', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000103', 'manager3', NULL, 'U Min Thu (Mandalay Central)', 'manager', 'MGR-MDY-C', 'Mandalay Central', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000104', 'manager4', NULL, 'U Zaw Win Naing (Naypyitaw & Bago)', 'manager', 'MGR-NPT-S', 'Naypyitaw & Bago', NULL, NULL, TRUE),
+  ('00000000-0000-4000-8000-000000000201', 'supervisor1', NULL, 'Ko Thura Aung (Team Alpha - YGN East)', 'supervisor', 'SUP-TEAM-01', 'Yangon East', NULL, 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000202', 'supervisor2', NULL, 'Ko Htet Naing (Team Beta - YGN West)', 'supervisor', 'SUP-TEAM-02', 'Yangon West', NULL, 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000203', 'supervisor3', NULL, 'Ma Phyu Phyu Thin (Team Gamma - YGN North)', 'supervisor', 'SUP-TEAM-03', 'Yangon North', NULL, 'manager2', TRUE),
+  ('00000000-0000-4000-8000-000000000204', 'supervisor4', NULL, 'Ko Ye Yint (Team Delta - Mandalay)', 'supervisor', 'SUP-TEAM-04', 'Mandalay Central', NULL, 'manager3', TRUE),
+  ('00000000-0000-4000-8000-000000000205', 'supervisor5', NULL, 'Ko Nay Lin (Team Epsilon - NPT/Bago)', 'supervisor', 'SUP-TEAM-05', 'Naypyitaw & Bago', NULL, 'manager4', TRUE),
+  ('7ff1e036-e3e8-48c7-b071-de40ac76d8be', 'seller1', NULL, 'Kyaw Swar Lin', 'seller', 'RT-YGN-01', 'Yangon East', 'supervisor1', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000302', 'seller2', NULL, 'Zin Mar Oo', 'seller', 'RT-YGN-02', 'Yangon East', 'supervisor1', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000303', 'seller3', NULL, 'Wai Yan Phyo', 'seller', 'RT-YGN-03', 'Yangon East', 'supervisor1', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000304', 'seller4', NULL, 'Myo Min Hein', 'seller', 'RT-YGN-04', 'Yangon West', 'supervisor2', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000305', 'seller5', NULL, 'Eiandar Kyaw', 'seller', 'RT-YGN-05', 'Yangon West', 'supervisor2', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000306', 'seller6', NULL, 'Soe Pyae Aung', 'seller', 'RT-YGN-06', 'Yangon West', 'supervisor2', 'manager1', TRUE),
+  ('00000000-0000-4000-8000-000000000307', 'seller7', NULL, 'Hnin Wai Lwin', 'seller', 'RT-YGN-07', 'Yangon North', 'supervisor3', 'manager2', TRUE),
+  ('00000000-0000-4000-8000-000000000308', 'seller8', NULL, 'Kaung Myat Thu', 'seller', 'RT-YGN-08', 'Yangon North', 'supervisor3', 'manager2', TRUE),
+  ('00000000-0000-4000-8000-000000000309', 'seller9', NULL, 'May Thu Aung', 'seller', 'RT-YGN-09', 'Yangon North', 'supervisor3', 'manager2', TRUE),
+  ('00000000-0000-4000-8000-000000000310', 'seller10', NULL, 'Aung Myo Khaing', 'seller', 'RT-MDY-10', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
+  ('00000000-0000-4000-8000-000000000311', 'seller11', NULL, 'Thazin Nwe', 'seller', 'RT-MDY-11', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
+  ('00000000-0000-4000-8000-000000000312', 'seller12', NULL, 'Pyae Sone Tun', 'seller', 'RT-MDY-12', 'Mandalay Central', 'supervisor4', 'manager3', TRUE),
+  ('00000000-0000-4000-8000-000000000313', 'seller13', NULL, 'Nandar Lin', 'seller', 'RT-NPT-13', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE),
+  ('00000000-0000-4000-8000-000000000314', 'seller14', NULL, 'Chit Ko Ko', 'seller', 'RT-NPT-14', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE),
+  ('00000000-0000-4000-8000-000000000315', 'seller15', NULL, 'Su Myat Noe', 'seller', 'RT-BGO-15', 'Naypyitaw & Bago', 'supervisor5', 'manager4', TRUE)
 ON CONFLICT (id) DO UPDATE SET
   username = EXCLUDED.username,
   password = EXCLUDED.password,

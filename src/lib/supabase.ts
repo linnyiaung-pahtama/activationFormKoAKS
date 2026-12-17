@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { createDbClient, createHttpExecutor } from './dbClient';
+import { authHeaders, signInNeeded } from './uamAuth';
 
 /**
  * Data backend switch.
@@ -81,7 +82,9 @@ const corsSafeFetch: typeof fetch = (input, init) => {
 // In PostgreSQL mode the drop-in client is typed as SupabaseClient so the
 // existing services compile unchanged; it implements the subset they use.
 export const supabase: SupabaseClient | null = isPostgresBackend
-  ? (createDbClient(createHttpExecutor()) as unknown as SupabaseClient)
+  ? (createDbClient(
+      createHttpExecutor('/api/db', { headers: authHeaders, onUnauthorized: signInNeeded })
+    ) as unknown as SupabaseClient)
   : isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -123,7 +126,13 @@ export async function safeLocalApiFetch(
   }
 
   try {
-    const res = await fetch(url, init);
+    const headers = new Headers(init?.headers);
+    for (const [k, v] of Object.entries(await authHeaders().catch(() => ({})))) headers.set(k, v);
+    const res = await fetch(url, { ...init, headers });
+    if (res.status === 401) {
+      signInNeeded();
+      return null;
+    }
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
 
     // Static SPA hosts return 404/405 or 200 text/html for /api/* routes
