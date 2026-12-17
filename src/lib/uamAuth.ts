@@ -6,6 +6,7 @@
  * Every /api request carries the access token (authHeaders); if the server still answers 401, the app shows
  * a "sign in again" banner instead of leaving the page, so a half-filled form is never lost.
  */
+import './httpCryptoShim'; // PKCE on plain-HTTP addresses (the test server); does nothing on HTTPS
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts';
 
 export const CALLBACK_PATH = '/auth/callback';
